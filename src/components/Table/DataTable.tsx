@@ -5,6 +5,7 @@ import TableRow from "./TableRow";
 import { COLUMN_DESCRIPTIONS } from "./ColumnHelp";
 import type { SortDirection } from "../../hooks/useTableSort";
 import type { TableRowData } from "./tableTypes";
+import { getCodeRelevance } from "../../utils/searchRelevance";
 
 interface DataTableProps {
   type: "general" | "resumen" | "rendimiento" | "operators";
@@ -21,6 +22,9 @@ interface DataTableProps {
   rowsPerPage?: number;
   onPageChange?: (page: number) => void;
   onRowsPerPageChange?: (rows: number) => void;
+  // Priorización opcional: exacto/prefijo de código primero, luego similares.
+  searchQuery?: string;
+  searchCodeKey?: string;
 }
 
 const COLUMN_KEYS: Record<DataTableProps["type"], Record<string, string>> = {
@@ -113,6 +117,8 @@ const DataTable: React.FC<DataTableProps> = ({
   rowsPerPage,
   onPageChange,
   onRowsPerPageChange,
+  searchQuery = "",
+  searchCodeKey = "codigo",
 }) => {
   const [internalSortColumn, setInternalSortColumn] = useState<string>("");
   const [internalSortDirection, setInternalSortDirection] = useState<SortDirection>("asc");
@@ -185,12 +191,25 @@ const DataTable: React.FC<DataTableProps> = ({
 
   // 🔹 Ordenar los datos (en modo servidor ya llegan ordenados)
   const sortedData = useMemo(() => {
-    if (!activeSortColumn || serverSide) return data;
-    return [...data].sort((a, b) => {
-      const result = compareValues(a[activeSortColumn], b[activeSortColumn], activeSortColumn);
-      return activeSortDirection === "asc" ? result : -result;
-    });
-  }, [data, activeSortColumn, activeSortDirection, serverSide]);
+    const base = serverSide || !activeSortColumn
+      ? data
+      : [...data].sort((a, b) => {
+          const result = compareValues(a[activeSortColumn], b[activeSortColumn], activeSortColumn);
+          return activeSortDirection === "asc" ? result : -result;
+        });
+
+    const query = searchQuery.trim();
+    if (!query) return base;
+
+    return base
+      .map((row, index) => ({
+        row,
+        index,
+        relevance: getCodeRelevance(row[searchCodeKey], query),
+      }))
+      .sort((a, b) => a.relevance - b.relevance || a.index - b.index)
+      .map((entry) => entry.row);
+  }, [data, activeSortColumn, activeSortDirection, serverSide, searchQuery, searchCodeKey]);
 
   // 🔹 Paginación
   const totalPages = Math.ceil((serverSide ? total : sortedData.length) / activeRowsPerPage);

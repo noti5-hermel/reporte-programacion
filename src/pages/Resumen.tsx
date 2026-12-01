@@ -215,6 +215,8 @@ export default function Resumen() {
           sortColumn={sortColumn}
           sortDirection={sortDirection}
           onSortChange={handleSortChange}
+          searchQuery={searchQuery}
+          searchCodeKey="codigo"
         />
       )}
     </div>

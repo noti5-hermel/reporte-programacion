@@ -2,6 +2,7 @@ import { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import { SearchBar } from "../components/SearchBar/SearchBar";
 import { rendimientoService } from "../services/rendimientoService";
 import { useReportPermissions } from "../hooks/useReportPermissions";
+import { compareCodeRelevance } from "../utils/searchRelevance";
 import type { RendimientoStats, RendimientoDetailItem, RendimientoMensualResponse } from "../services/rendimientoService";
 import { Calendar, Users, Activity, CheckCircle, FileDown, ChevronDown, ChevronRight } from "lucide-react";
 import { ColumnHelp, COLUMN_DESCRIPTIONS } from "../components/Table/ColumnHelp";
@@ -93,11 +94,19 @@ export default function Rendimiento() {
   const filteredData = useMemo(() => {
     if (!searchQuery) return detailData;
     const query = searchQuery.toLowerCase();
-    return detailData.filter((item) =>
-      Object.values(item).some((value) =>
-        String(value).toLowerCase().includes(query)
+    return detailData
+      .map((item, index) => ({ item, index }))
+      .filter(({ item }) =>
+        Object.values(item).some((value) =>
+          String(value).toLowerCase().includes(query)
+        )
       )
-    );
+      .sort(
+        (a, b) =>
+          compareCodeRelevance(a.item.codigo, b.item.codigo, searchQuery) ||
+          a.index - b.index
+      )
+      .map(({ item }) => item);
   }, [detailData, searchQuery]);
 
   const teamsGrouped = useMemo(() => {
