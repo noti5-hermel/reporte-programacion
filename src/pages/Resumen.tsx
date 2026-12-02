@@ -209,15 +209,20 @@ export default function Resumen() {
       ) : error ? (
         <div className="bg-red-50 text-red-600 p-4 rounded-xl border border-red-100 font-bold text-sm">{error}</div>
       ) : (
-        <DataTable
-          type="resumen"
-          data={filteredData}
-          sortColumn={sortColumn}
-          sortDirection={sortDirection}
-          onSortChange={handleSortChange}
-          searchQuery={searchQuery}
-          searchCodeKey="codigo"
-        />
+        <>
+          <p className="text-sm font-bold text-subtitle">
+            Los rendimientos atípicos se excluyen automáticamente por producto (mediana ± 3 MAD).
+          </p>
+          <DataTable
+            type="resumen"
+            data={filteredData}
+            sortColumn={sortColumn}
+            sortDirection={sortDirection}
+            onSortChange={handleSortChange}
+            searchQuery={searchQuery}
+            searchCodeKey="codigo"
+          />
+        </>
       )}
     </div>
   );
