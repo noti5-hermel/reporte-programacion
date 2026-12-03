@@ -29,6 +29,21 @@ export interface ResumenRow {
   [key: string]: unknown;
 }
 
+export interface TaskPerformanceGroupDetailItem {
+  fecha: string;
+  codigo: string;
+  descripcion: string;
+  lote: string;
+  tipo: string;
+  actividad: string;
+  personas: number;
+  cantidad: number;
+  duracion_min: number;
+  horas: number;
+  rendimiento: number | null;
+  incluido: boolean;
+}
+
 export const productivityService = {
   async getTaskPerformanceGroup(year?: number | null, month?: number | null): Promise<TaskPerformanceGroupItem[]> {
     let url = `${REPORTS_API_URL}/api/v1/reports/task-performance-group`;
@@ -49,6 +64,31 @@ export const productivityService = {
 
     if (!response.ok) {
       throw new Error("Failed to fetch task performance group data");
+    }
+
+    return response.json();
+  },
+
+  async getTaskPerformanceGroupDetail(
+    year?: number | null,
+    month?: number | null,
+    code?: string,
+    type?: string,
+    people?: number | null,
+  ): Promise<TaskPerformanceGroupDetailItem[]> {
+    const params = new URLSearchParams();
+    if (year !== undefined && year !== null) params.append("year", year.toString());
+    if (month !== undefined && month !== null) params.append("month", month.toString());
+    if (code) params.append("code", code);
+    if (type) params.append("type", type);
+    if (people !== undefined && people !== null) params.append("people", String(people));
+
+    const response = await fetchWithAuth(
+      `${REPORTS_API_URL}/api/v1/reports/task-performance-group/detail?${params.toString()}`
+    );
+
+    if (!response.ok) {
+      throw new Error("Failed to fetch task performance group detail");
     }
 
     return response.json();

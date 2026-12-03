@@ -25,6 +25,7 @@ interface DataTableProps {
   // Priorización opcional: exacto/prefijo de código primero, luego similares.
   searchQuery?: string;
   searchCodeKey?: string;
+  onRowClick?: (row: TableRowData) => void;
 }
 
 const COLUMN_KEYS: Record<DataTableProps["type"], Record<string, string>> = {
@@ -119,6 +120,7 @@ const DataTable: React.FC<DataTableProps> = ({
   onRowsPerPageChange,
   searchQuery = "",
   searchCodeKey = "codigo",
+  onRowClick,
 }) => {
   const [internalSortColumn, setInternalSortColumn] = useState<string>("");
   const [internalSortDirection, setInternalSortDirection] = useState<SortDirection>("asc");
@@ -246,7 +248,12 @@ const DataTable: React.FC<DataTableProps> = ({
           />
           <tbody>
             {paginatedData.map((row, index) => (
-              <TableRow key={index} type={type} row={row} />
+              <TableRow
+                key={index}
+                type={type}
+                row={row}
+                onClick={onRowClick ? () => onRowClick(row) : undefined}
+              />
             ))}
           </tbody>
         </table>

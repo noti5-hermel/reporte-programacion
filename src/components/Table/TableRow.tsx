@@ -5,16 +5,17 @@ import type { TableRowData } from "./tableTypes";
 interface RowProps {
   type: "general" | "resumen" | "rendimiento" | "operators";
   row: TableRowData;
+  onClick?: () => void;
 }
-const TableRow: React.FC<RowProps> = ({ type, row }) => {
+const TableRow: React.FC<RowProps> = ({ type, row, onClick }) => {
 
-  const baseRowClass = "hover:bg-background-primary text-sm transition-colors";
+  const baseRowClass = `hover:bg-background-primary text-sm transition-colors ${onClick ? "cursor-pointer" : ""}`;
   const cellClass = "px-3 py-2.5 border-b border-border-card";
 
   // --- Caso para la tabla General ---
   if (type === "general") {
     return (
-      <tr className={baseRowClass}>
+      <tr className={baseRowClass} onClick={onClick}>
         <td className={cellClass}>{row.fecha}</td>
         <td className={cellClass}>{row.codigo}</td>
         <td className={cellClass}>{row.descripcion}</td>
@@ -34,7 +35,7 @@ const TableRow: React.FC<RowProps> = ({ type, row }) => {
   // --- Caso para la tabla de Resumen ---
   if (type === "resumen") {
     return (
-      <tr className={baseRowClass}>
+      <tr className={baseRowClass} onClick={onClick}>
         <td className={cellClass}>{row.codigo}</td>
         <td className={cellClass}>{row.descripcion}</td>
         <td className={cellClass}>{row.tipo}</td>
@@ -56,7 +57,7 @@ const TableRow: React.FC<RowProps> = ({ type, row }) => {
     const productivity = row.real_productivity;
 
     return (
-      <tr className={baseRowClass}>
+      <tr className={baseRowClass} onClick={onClick}>
         <td className={`${cellClass} font-bold`}>{row.operator_name || row.username || ""}</td>
         <td className={cellClass}>{row.job_title || ""}</td>
         <td className={cellClass}>{row.teams || ""}</td>
@@ -87,7 +88,7 @@ const TableRow: React.FC<RowProps> = ({ type, row }) => {
   };
 
   return (
-    <tr className={baseRowClass}>
+    <tr className={baseRowClass} onClick={onClick}>
       <td className={`${cellClass} font-bold`}>{row.equipo || ""}</td>
       <td className={cellClass}>{row.codigo || ""}</td>
       <td className={cellClass}>{row.description || ""}</td>

@@ -1,7 +1,7 @@
 import { useState, useMemo, useEffect, useRef } from "react";
 import { DataTable } from "../components/Table";
 import { SearchBar } from "../components/SearchBar/SearchBar";
-import { productivityService, type ResumenRow } from "../services/productivityService";
+import { productivityService, type ResumenRow, type TaskPerformanceGroupDetailItem } from "../services/productivityService";
 import { useReportPermissions } from "../hooks/useReportPermissions";
 import { useTableSort } from "../hooks/useTableSort";
 import NoAccess from "../components/NoAccess";
@@ -17,6 +17,12 @@ export default function Resumen() {
   const [showDiff25, setShowDiff25] = useState(false);
   const { sortColumn, sortDirection, handleSortChange } = useTableSort();
   const requestIdRef = useRef(0);
+
+  const [selectedRow, setSelectedRow] = useState<ResumenRow | null>(null);
+  const [detailData, setDetailData] = useState<TaskPerformanceGroupDetailItem[]>([]);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState("");
+  const detailRequestIdRef = useRef(0);
 
   useEffect(() => {
     if (allowed === null || !allowed.has("resumen")) return;
@@ -62,6 +68,38 @@ export default function Resumen() {
 
     fetchData();
   }, [selectedYear, selectedMonth, allowed]);
+
+  const handleRowClick = async (row: ResumenRow) => {
+    setSelectedRow(row);
+    setDetailData([]);
+    setDetailError("");
+    setDetailLoading(true);
+    const requestId = ++detailRequestIdRef.current;
+    try {
+      const result = await productivityService.getTaskPerformanceGroupDetail(
+        selectedYear,
+        selectedMonth,
+        row.codigo,
+        row.tipo,
+        row.numeroPersonas,
+      );
+      if (requestId !== detailRequestIdRef.current) return;
+      setDetailData(Array.isArray(result) ? result : []);
+    } catch {
+      if (requestId !== detailRequestIdRef.current) return;
+      setDetailError("Error al cargar el detalle");
+    } finally {
+      if (requestId === detailRequestIdRef.current) setDetailLoading(false);
+    }
+  };
+
+  const closeDetail = () => {
+    detailRequestIdRef.current += 1;
+    setSelectedRow(null);
+    setDetailData([]);
+    setDetailError("");
+    setDetailLoading(false);
+  };
 
   const filteredData = useMemo(() => {
     let result = data;
@@ -213,6 +251,7 @@ export default function Resumen() {
           <p className="text-sm font-bold text-subtitle">
             Los rendimientos atípicos se excluyen automáticamente por producto (mediana ± 3 MAD).
           </p>
+          <p className="text-xs font-bold text-subtitle">Haz clic en una fila para ver los datos usados en el cálculo.</p>
           <DataTable
             type="resumen"
             data={filteredData}
@@ -221,7 +260,86 @@ export default function Resumen() {
             onSortChange={handleSortChange}
             searchQuery={searchQuery}
             searchCodeKey="codigo"
+            onRowClick={(row) => handleRowClick(row as ResumenRow)}
           />
+
+          {selectedRow && (
+            <div
+              className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4"
+              onClick={closeDetail}
+              role="dialog"
+              aria-modal="true"
+            >
+              <div
+                className="bg-background-secondary border border-border-card rounded-2xl shadow-xl w-full max-w-6xl max-h-[85vh] overflow-hidden flex flex-col"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="p-4 sm:p-5 border-b border-border-card flex items-start justify-between gap-4">
+                  <div>
+                    <h2 className="text-lg font-black text-title">Detalle del cálculo</h2>
+                    <p className="text-sm text-subtitle font-bold">
+                      {selectedRow.codigo} · {selectedRow.descripcion} · {selectedRow.tipo} · {selectedRow.numeroPersonas} persona(s)
+                    </p>
+                    <p className="text-xs text-subtitle mt-1">
+                      Periodo: {selectedMonth ? `${['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'][selectedMonth - 1]} ` : ""}{selectedYear || "Todos"}
+                    </p>
+                  </div>
+                  <button
+                    onClick={closeDetail}
+                    className="px-3 py-2 rounded-xl border border-border-card text-sm font-bold text-title hover:bg-background-primary"
+                  >
+                    Cerrar
+                  </button>
+                </div>
+
+                <div className="p-4 sm:p-5 overflow-auto">
+                  {detailLoading ? (
+                    <div className="flex items-center justify-center py-12">
+                      <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-button-primary"></div>
+                    </div>
+                  ) : detailError ? (
+                    <div className="bg-red-50 text-red-600 p-4 rounded-xl border border-red-100 font-bold text-sm">{detailError}</div>
+                  ) : (
+                    <>
+                      <div className="mb-3 text-sm text-subtitle font-bold">
+                        {detailData.filter((d) => d.incluido).length} incluidas / {detailData.length} operaciones · {detailData.filter((d) => !d.incluido).length} excluidas por atipicidad
+                      </div>
+                      <div className="overflow-x-auto border border-border-card rounded-xl">
+                        <table className="min-w-full border-collapse text-sm">
+                          <thead className="bg-background-primary text-subtitle text-xs uppercase tracking-wider">
+                            <tr>
+                              <th className="px-3 py-2 text-left font-bold">Fecha</th>
+                              <th className="px-3 py-2 text-left font-bold">Lote</th>
+                              <th className="px-3 py-2 text-left font-bold">Actividad</th>
+                              <th className="px-3 py-2 text-right font-bold">Cantidad</th>
+                              <th className="px-3 py-2 text-right font-bold">Duración (min)</th>
+                              <th className="px-3 py-2 text-right font-bold">Horas</th>
+                              <th className="px-3 py-2 text-right font-bold">Rendimiento</th>
+                              <th className="px-3 py-2 text-center font-bold">Incluido</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {detailData.map((item, idx) => (
+                              <tr key={idx} className={`border-b border-border-card ${item.incluido ? "" : "bg-red-50/50 text-subtitle"}`}>
+                                <td className="px-3 py-2">{item.fecha ? String(item.fecha).slice(0, 10) : ""}</td>
+                                <td className="px-3 py-2">{item.lote || ""}</td>
+                                <td className="px-3 py-2">{item.actividad || ""}</td>
+                                <td className="px-3 py-2 text-right">{item.cantidad ?? ""}</td>
+                                <td className="px-3 py-2 text-right">{item.duracion_min ?? ""}</td>
+                                <td className="px-3 py-2 text-right">{item.horas ?? ""}</td>
+                                <td className="px-3 py-2 text-right font-mono">{item.rendimiento != null ? Number(item.rendimiento).toFixed(4) : ""}</td>
+                                <td className="px-3 py-2 text-center font-bold">{item.incluido ? "Sí" : "No"}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
         </>
       )}
     </div>
