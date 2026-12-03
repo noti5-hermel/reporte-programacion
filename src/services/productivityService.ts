@@ -93,4 +93,22 @@ export const productivityService = {
 
     return response.json();
   },
+
+  async syncExternalProduction(code: string, type: string, performance: number): Promise<unknown> {
+    const response = await fetchWithAuth(
+      `${REPORTS_API_URL}/api/v1/reports/task-performance-group/sync`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code, type, performance }),
+      }
+    );
+
+    if (!response.ok) {
+      const errData = await response.json().catch(() => null);
+      throw new Error(errData?.detail || "Error al actualizar la información externa");
+    }
+
+    return response.json();
+  },
 };

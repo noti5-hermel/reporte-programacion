@@ -4,10 +4,13 @@ import { SearchBar } from "../components/SearchBar/SearchBar";
 import { productivityService, type ResumenRow, type TaskPerformanceGroupDetailItem } from "../services/productivityService";
 import { useReportPermissions } from "../hooks/useReportPermissions";
 import { useTableSort } from "../hooks/useTableSort";
+import { useAuth } from "../hooks/useAuth";
 import NoAccess from "../components/NoAccess";
 
 export default function Resumen() {
   const allowed = useReportPermissions();
+  const { user } = useAuth();
+  const isAdmin = user?.role === "ADMIN";
   const [data, setData] = useState<ResumenRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -23,6 +26,8 @@ export default function Resumen() {
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState("");
   const detailRequestIdRef = useRef(0);
+  const [refreshingDetail, setRefreshingDetail] = useState(false);
+  const [refreshNotice, setRefreshNotice] = useState("");
 
   useEffect(() => {
     if (allowed === null || !allowed.has("resumen")) return;
@@ -69,11 +74,15 @@ export default function Resumen() {
     fetchData();
   }, [selectedYear, selectedMonth, allowed]);
 
-  const handleRowClick = async (row: ResumenRow) => {
-    setSelectedRow(row);
-    setDetailData([]);
-    setDetailError("");
-    setDetailLoading(true);
+  const loadDetail = async (row: ResumenRow, silent = false) => {
+    if (!silent) {
+      setDetailData([]);
+      setDetailError("");
+      setDetailLoading(true);
+    } else {
+      setRefreshingDetail(true);
+      setDetailError("");
+    }
     const requestId = ++detailRequestIdRef.current;
     try {
       const result = await productivityService.getTaskPerformanceGroupDetail(
@@ -89,8 +98,17 @@ export default function Resumen() {
       if (requestId !== detailRequestIdRef.current) return;
       setDetailError("Error al cargar el detalle");
     } finally {
-      if (requestId === detailRequestIdRef.current) setDetailLoading(false);
+      if (requestId === detailRequestIdRef.current) {
+        setDetailLoading(false);
+        setRefreshingDetail(false);
+      }
     }
+  };
+
+  const handleRowClick = async (row: ResumenRow) => {
+    setSelectedRow(row);
+    setRefreshNotice("");
+    await loadDetail(row);
   };
 
   const closeDetail = () => {
@@ -99,6 +117,27 @@ export default function Resumen() {
     setDetailData([]);
     setDetailError("");
     setDetailLoading(false);
+    setRefreshingDetail(false);
+    setRefreshNotice("");
+  };
+
+  const handleRefreshDetail = async () => {
+    if (!selectedRow) return;
+    const performance = Number(selectedRow.rendimiento_calculado);
+    if (!Number.isFinite(performance)) {
+      setRefreshNotice("No hay un rendimiento calculado válido para actualizar.");
+      return;
+    }
+    setRefreshingDetail(true);
+    setRefreshNotice("");
+    try {
+      await productivityService.syncExternalProduction(selectedRow.codigo, selectedRow.tipo, performance);
+      setRefreshNotice("Información actualizada correctamente en CodeManager.");
+      await loadDetail(selectedRow, true);
+    } catch (err) {
+      setRefreshNotice(err instanceof Error ? err.message : "Error al actualizar la información externa.");
+      setRefreshingDetail(false);
+    }
   };
 
   const filteredData = useMemo(() => {
@@ -284,15 +323,31 @@ export default function Resumen() {
                       Periodo: {selectedMonth ? `${['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'][selectedMonth - 1]} ` : ""}{selectedYear || "Todos"}
                     </p>
                   </div>
-                  <button
-                    onClick={closeDetail}
-                    className="px-3 py-2 rounded-xl border border-border-card text-sm font-bold text-title hover:bg-background-primary"
-                  >
-                    Cerrar
-                  </button>
+                  <div className="flex items-center gap-2">
+                    {isAdmin && (
+                      <button
+                        onClick={handleRefreshDetail}
+                        disabled={detailLoading || refreshingDetail}
+                        className="px-3 py-2 rounded-xl border border-border-card text-sm font-bold text-title hover:bg-background-primary disabled:opacity-50"
+                      >
+                        {refreshingDetail ? "Actualizando..." : "Actualizar información"}
+                      </button>
+                    )}
+                    <button
+                      onClick={closeDetail}
+                      className="px-3 py-2 rounded-xl border border-border-card text-sm font-bold text-title hover:bg-background-primary"
+                    >
+                      Cerrar
+                    </button>
+                  </div>
                 </div>
 
                 <div className="p-4 sm:p-5 overflow-auto">
+                  {refreshNotice && (
+                    <div className="mb-3 bg-amber-50 text-amber-800 p-3 rounded-xl border border-amber-100 text-sm font-bold">
+                      {refreshNotice}
+                    </div>
+                  )}
                   {detailLoading ? (
                     <div className="flex items-center justify-center py-12">
                       <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-button-primary"></div>
