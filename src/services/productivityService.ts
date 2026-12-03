@@ -44,6 +44,22 @@ export interface TaskPerformanceGroupDetailItem {
   incluido: boolean;
 }
 
+export interface ExternalProduction {
+  id: string;
+  codeCatalogId?: string;
+  activityId?: string;
+  activityName?: string;
+  activityType?: string;
+  quantity: number | null;
+  time: string | null;
+  people: number | null;
+  performance: number | null;
+  material: string | null;
+  presentation: string | null;
+  useful_life: string | null;
+  verified: boolean | null;
+}
+
 export const productivityService = {
   async getTaskPerformanceGroup(year?: number | null, month?: number | null): Promise<TaskPerformanceGroupItem[]> {
     let url = `${REPORTS_API_URL}/api/v1/reports/task-performance-group`;
@@ -94,13 +110,30 @@ export const productivityService = {
     return response.json();
   },
 
-  async syncExternalProduction(code: string, type: string, performance: number): Promise<unknown> {
+  async getExternalProduction(code: string, type: string): Promise<ExternalProduction> {
+    const params = new URLSearchParams({ code, type });
     const response = await fetchWithAuth(
-      `${REPORTS_API_URL}/api/v1/reports/task-performance-group/sync`,
+      `${REPORTS_API_URL}/api/v1/reports/task-performance-group/external?${params.toString()}`
+    );
+
+    if (!response.ok) {
+      const errData = await response.json().catch(() => null);
+      throw new Error(errData?.detail || "Error al obtener la información externa");
+    }
+
+    return response.json();
+  },
+
+  async updateExternalProduction(
+    productionId: string,
+    payload: Partial<Omit<ExternalProduction, "id" | "codeCatalogId" | "activityId" | "activityName" | "activityType">>
+  ): Promise<ExternalProduction> {
+    const response = await fetchWithAuth(
+      `${REPORTS_API_URL}/api/v1/reports/task-performance-group/external/${productionId}`,
       {
-        method: "POST",
+        method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code, type, performance }),
+        body: JSON.stringify(payload),
       }
     );
 

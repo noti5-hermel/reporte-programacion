@@ -1,7 +1,7 @@
 import { useState, useMemo, useEffect, useRef } from "react";
 import { DataTable } from "../components/Table";
 import { SearchBar } from "../components/SearchBar/SearchBar";
-import { productivityService, type ResumenRow, type TaskPerformanceGroupDetailItem } from "../services/productivityService";
+import { productivityService, type ResumenRow, type TaskPerformanceGroupDetailItem, type ExternalProduction } from "../services/productivityService";
 import { useReportPermissions } from "../hooks/useReportPermissions";
 import { useTableSort } from "../hooks/useTableSort";
 import { useAuth } from "../hooks/useAuth";
@@ -28,6 +28,18 @@ export default function Resumen() {
   const detailRequestIdRef = useRef(0);
   const [refreshingDetail, setRefreshingDetail] = useState(false);
   const [refreshNotice, setRefreshNotice] = useState("");
+  const [externalData, setExternalData] = useState<ExternalProduction | null>(null);
+  const [externalForm, setExternalForm] = useState({
+    quantity: "",
+    time: "",
+    people: "",
+    performance: "",
+    material: "",
+    presentation: "",
+    useful_life: "",
+    verified: false,
+  });
+  const [savingExternal, setSavingExternal] = useState(false);
 
   useEffect(() => {
     if (allowed === null || !allowed.has("resumen")) return;
@@ -119,24 +131,56 @@ export default function Resumen() {
     setDetailLoading(false);
     setRefreshingDetail(false);
     setRefreshNotice("");
+    setExternalData(null);
+    setSavingExternal(false);
   };
 
   const handleRefreshDetail = async () => {
     if (!selectedRow) return;
-    const performance = Number(selectedRow.rendimiento_calculado);
-    if (!Number.isFinite(performance)) {
-      setRefreshNotice("No hay un rendimiento calculado válido para actualizar.");
-      return;
-    }
     setRefreshingDetail(true);
     setRefreshNotice("");
     try {
-      await productivityService.syncExternalProduction(selectedRow.codigo, selectedRow.tipo, performance);
+      const data = await productivityService.getExternalProduction(selectedRow.codigo, selectedRow.tipo);
+      setExternalData(data);
+      setExternalForm({
+        quantity: data.quantity != null ? String(data.quantity) : "",
+        time: data.time ?? "",
+        people: data.people != null ? String(data.people) : "",
+        performance: data.performance != null ? String(data.performance) : "",
+        material: data.material ?? "",
+        presentation: data.presentation ?? "",
+        useful_life: data.useful_life ?? "",
+        verified: Boolean(data.verified),
+      });
+    } catch (err) {
+      setRefreshNotice(err instanceof Error ? err.message : "Error al cargar la información externa.");
+    } finally {
+      setRefreshingDetail(false);
+    }
+  };
+
+  const handleSaveExternal = async () => {
+    if (!selectedRow || !externalData) return;
+    setSavingExternal(true);
+    setRefreshNotice("");
+    try {
+      await productivityService.updateExternalProduction(externalData.id, {
+        quantity: externalForm.quantity !== "" ? Number(externalForm.quantity) : undefined,
+        time: externalForm.time !== "" ? externalForm.time : undefined,
+        people: externalForm.people !== "" ? Number(externalForm.people) : undefined,
+        performance: externalForm.performance !== "" ? Number(externalForm.performance) : undefined,
+        material: externalForm.material !== "" ? externalForm.material : undefined,
+        presentation: externalForm.presentation !== "" ? externalForm.presentation : undefined,
+        useful_life: externalForm.useful_life !== "" ? externalForm.useful_life : undefined,
+        verified: externalForm.verified,
+      });
+      setExternalData(null);
       setRefreshNotice("Información actualizada correctamente en CodeManager.");
       await loadDetail(selectedRow, true);
     } catch (err) {
       setRefreshNotice(err instanceof Error ? err.message : "Error al actualizar la información externa.");
-      setRefreshingDetail(false);
+    } finally {
+      setSavingExternal(false);
     }
   };
 
@@ -346,6 +390,105 @@ export default function Resumen() {
                   {refreshNotice && (
                     <div className="mb-3 bg-amber-50 text-amber-800 p-3 rounded-xl border border-amber-100 text-sm font-bold">
                       {refreshNotice}
+                    </div>
+                  )}
+                  {externalData && (
+                    <div className="mb-4 p-4 rounded-xl border border-border-card bg-background-primary">
+                      <div className="flex items-center justify-between mb-3">
+                        <h3 className="text-sm font-black text-title">
+                          Editar producción en CodeManager ({externalData.activityName || selectedRow.tipo})
+                        </h3>
+                        <button
+                          onClick={() => setExternalData(null)}
+                          className="text-xs font-bold text-subtitle hover:text-title"
+                        >
+                          Cancelar
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
+                        <label className="flex flex-col gap-1">
+                          <span className="text-xs font-bold text-subtitle">Cantidad</span>
+                          <input
+                            type="number"
+                            step="any"
+                            value={externalForm.quantity}
+                            onChange={(e) => setExternalForm((f) => ({ ...f, quantity: e.target.value }))}
+                            className="px-2.5 py-1.5 rounded-lg border border-border-card bg-background-secondary text-title"
+                          />
+                        </label>
+                        <label className="flex flex-col gap-1">
+                          <span className="text-xs font-bold text-subtitle">Tiempo</span>
+                          <input
+                            type="text"
+                            value={externalForm.time}
+                            onChange={(e) => setExternalForm((f) => ({ ...f, time: e.target.value }))}
+                            className="px-2.5 py-1.5 rounded-lg border border-border-card bg-background-secondary text-title"
+                          />
+                        </label>
+                        <label className="flex flex-col gap-1">
+                          <span className="text-xs font-bold text-subtitle">Personas</span>
+                          <input
+                            type="number"
+                            value={externalForm.people}
+                            onChange={(e) => setExternalForm((f) => ({ ...f, people: e.target.value }))}
+                            className="px-2.5 py-1.5 rounded-lg border border-border-card bg-background-secondary text-title"
+                          />
+                        </label>
+                        <label className="flex flex-col gap-1">
+                          <span className="text-xs font-bold text-subtitle">Rendimiento</span>
+                          <input
+                            type="number"
+                            step="any"
+                            value={externalForm.performance}
+                            onChange={(e) => setExternalForm((f) => ({ ...f, performance: e.target.value }))}
+                            className="px-2.5 py-1.5 rounded-lg border border-border-card bg-background-secondary text-title"
+                          />
+                        </label>
+                        <label className="flex flex-col gap-1">
+                          <span className="text-xs font-bold text-subtitle">Material</span>
+                          <input
+                            type="text"
+                            value={externalForm.material}
+                            onChange={(e) => setExternalForm((f) => ({ ...f, material: e.target.value }))}
+                            className="px-2.5 py-1.5 rounded-lg border border-border-card bg-background-secondary text-title"
+                          />
+                        </label>
+                        <label className="flex flex-col gap-1">
+                          <span className="text-xs font-bold text-subtitle">Presentación</span>
+                          <input
+                            type="text"
+                            value={externalForm.presentation}
+                            onChange={(e) => setExternalForm((f) => ({ ...f, presentation: e.target.value }))}
+                            className="px-2.5 py-1.5 rounded-lg border border-border-card bg-background-secondary text-title"
+                          />
+                        </label>
+                        <label className="flex flex-col gap-1">
+                          <span className="text-xs font-bold text-subtitle">Vida útil</span>
+                          <input
+                            type="text"
+                            value={externalForm.useful_life}
+                            onChange={(e) => setExternalForm((f) => ({ ...f, useful_life: e.target.value }))}
+                            className="px-2.5 py-1.5 rounded-lg border border-border-card bg-background-secondary text-title"
+                          />
+                        </label>
+                        <label className="flex items-center gap-2 pt-5">
+                          <input
+                            type="checkbox"
+                            checked={externalForm.verified}
+                            onChange={(e) => setExternalForm((f) => ({ ...f, verified: e.target.checked }))}
+                          />
+                          <span className="text-xs font-bold text-subtitle">Verificado</span>
+                        </label>
+                      </div>
+                      <div className="mt-3 flex justify-end gap-2">
+                        <button
+                          onClick={handleSaveExternal}
+                          disabled={savingExternal}
+                          className="px-4 py-1.5 rounded-xl bg-button-primary text-white text-sm font-bold disabled:opacity-50"
+                        >
+                          {savingExternal ? "Guardando..." : "Guardar cambios"}
+                        </button>
+                      </div>
                     </div>
                   )}
                   {detailLoading ? (
