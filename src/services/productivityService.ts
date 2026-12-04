@@ -42,6 +42,12 @@ export interface TaskPerformanceGroupDetailItem {
   horas: number;
   rendimiento: number | null;
   incluido: boolean;
+  operation_id: string;
+}
+
+export interface InclusionOverride {
+  operation_id: string;
+  included: boolean;
 }
 
 export interface ExternalProduction {
@@ -105,6 +111,42 @@ export const productivityService = {
 
     if (!response.ok) {
       throw new Error("Failed to fetch task performance group detail");
+    }
+
+    return response.json();
+  },
+
+  async setTaskPerformanceGroupInclusion(overrides: InclusionOverride[]): Promise<{ updated: number }> {
+    const response = await fetchWithAuth(
+      `${REPORTS_API_URL}/api/v1/reports/task-performance-group/detail/inclusion`,
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ overrides }),
+      }
+    );
+
+    if (!response.ok) {
+      const errData = await response.json().catch(() => null);
+      throw new Error(errData?.detail || "Error al guardar la selección de registros");
+    }
+
+    return response.json();
+  },
+
+  async clearTaskPerformanceGroupInclusion(operationIds: string[]): Promise<{ removed: number }> {
+    const response = await fetchWithAuth(
+      `${REPORTS_API_URL}/api/v1/reports/task-performance-group/detail/inclusion`,
+      {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ operation_ids: operationIds }),
+      }
+    );
+
+    if (!response.ok) {
+      const errData = await response.json().catch(() => null);
+      throw new Error(errData?.detail || "Error al restablecer la selección de registros");
     }
 
     return response.json();

@@ -1,11 +1,37 @@
-import { useState, useMemo, useEffect, useRef } from "react";
+import { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { DataTable } from "../components/Table";
 import { SearchBar } from "../components/SearchBar/SearchBar";
-import { productivityService, type ResumenRow, type TaskPerformanceGroupDetailItem, type ExternalProduction } from "../services/productivityService";
+import { productivityService, type ResumenRow, type TaskPerformanceGroupDetailItem, type TaskPerformanceGroupItem, type ExternalProduction } from "../services/productivityService";
 import { useReportPermissions } from "../hooks/useReportPermissions";
 import { useTableSort } from "../hooks/useTableSort";
 import { useAuth } from "../hooks/useAuth";
 import NoAccess from "../components/NoAccess";
+
+function transformGroupRows(result: TaskPerformanceGroupItem[]): ResumenRow[] {
+  const transformed = Array.isArray(result)
+    ? result.map((item) => ({
+        codigo: item.code,
+        descripcion: item.description,
+        tipo: item.type,
+        sumaTotalHoras: item.sum_hours,
+        sumCantidad: item.sum_quantity,
+        promTiempoProducto: item.avg_time_per_product,
+        numeroPersonas: item.people,
+        totalTiempoReal: item.final_metric,
+        rendimiento_calculado: item.rendimiento_calculado,
+        rendimiento_sistema: item.rendimiento_sistema,
+      }))
+    : [];
+  return transformed.filter((item) => {
+    const tipoOk = String(item.tipo ?? "").trim() !== "";
+    const rendimientoOk =
+      item.rendimiento_calculado !== null &&
+      item.rendimiento_calculado !== undefined &&
+      String(item.rendimiento_calculado).trim() !== "";
+    const cantidadOk = Number(item.sumCantidad) !== 0;
+    return tipoOk && rendimientoOk && cantidadOk;
+  });
+}
 
 export default function Resumen() {
   const allowed = useReportPermissions();
@@ -28,6 +54,7 @@ export default function Resumen() {
   const detailRequestIdRef = useRef(0);
   const [refreshingDetail, setRefreshingDetail] = useState(false);
   const [refreshNotice, setRefreshNotice] = useState("");
+  const [savingInclusion, setSavingInclusion] = useState(false);
   const [externalData, setExternalData] = useState<ExternalProduction | null>(null);
   const [externalForm, setExternalForm] = useState({
     quantity: "",
@@ -41,50 +68,26 @@ export default function Resumen() {
   });
   const [savingExternal, setSavingExternal] = useState(false);
 
+  const loadGroupData = useCallback(async (silent = false) => {
+    const requestId = ++requestIdRef.current;
+    if (!silent) setLoading(true);
+    setError("");
+    try {
+      const result = await productivityService.getTaskPerformanceGroup(selectedYear, selectedMonth);
+      if (requestId !== requestIdRef.current) return;
+      setData(transformGroupRows(result));
+    } catch {
+      if (requestId !== requestIdRef.current) return;
+      setError("Error fetching data");
+    } finally {
+      if (requestId === requestIdRef.current) setLoading(false);
+    }
+  }, [selectedYear, selectedMonth]);
+
   useEffect(() => {
     if (allowed === null || !allowed.has("resumen")) return;
-    const requestId = ++requestIdRef.current;
-    setLoading(true);
-    setError("");
-    const fetchData = async () => {
-      try {
-        const result = await productivityService.getTaskPerformanceGroup(selectedYear, selectedMonth);
-        if (requestId !== requestIdRef.current) return;
-        // Transform the API data to match the expected format
-        const transformed = Array.isArray(result)
-          ? result.map((item) => ({
-              codigo: item.code,
-              descripcion: item.description,
-              tipo: item.type,
-              sumaTotalHoras: item.sum_hours,
-              sumCantidad: item.sum_quantity,
-              promTiempoProducto: item.avg_time_per_product,
-              numeroPersonas: item.people,
-              totalTiempoReal: item.final_metric,
-              rendimiento_calculado: item.rendimiento_calculado,
-              rendimiento_sistema: item.rendimiento_sistema,
-            }))
-          : [];
-        const filtered = transformed.filter((item) => {
-          const tipoOk = String(item.tipo ?? "").trim() !== "";
-          const rendimientoOk =
-            item.rendimiento_calculado !== null &&
-            item.rendimiento_calculado !== undefined &&
-            String(item.rendimiento_calculado).trim() !== "";
-          const cantidadOk = Number(item.sumCantidad) !== 0;
-          return tipoOk && rendimientoOk && cantidadOk;
-        });
-        setData(filtered);
-      } catch {
-        if (requestId !== requestIdRef.current) return;
-        setError("Error fetching data");
-      } finally {
-        if (requestId === requestIdRef.current) setLoading(false);
-      }
-    };
-
-    fetchData();
-  }, [selectedYear, selectedMonth, allowed]);
+    loadGroupData();
+  }, [allowed, loadGroupData]);
 
   const loadDetail = async (row: ResumenRow, silent = false) => {
     if (!silent) {
@@ -123,6 +126,57 @@ export default function Resumen() {
     await loadDetail(row);
   };
 
+  const applyInclusionOverrides = async (overrides: { operation_id: string; included: boolean }[]) => {
+    if (!selectedRow || savingInclusion || overrides.length === 0) return;
+    const previous = detailData;
+    const changes = new Map(overrides.map((item) => [item.operation_id, item.included]));
+    setSavingInclusion(true);
+    setRefreshNotice("");
+    setDetailData((rows) =>
+      rows.map((row) =>
+        changes.has(row.operation_id) ? { ...row, incluido: changes.get(row.operation_id)! } : row
+      )
+    );
+    try {
+      await productivityService.setTaskPerformanceGroupInclusion(overrides);
+      await loadGroupData(true);
+      await loadDetail(selectedRow, true);
+    } catch (err) {
+      setDetailData(previous);
+      setRefreshNotice(err instanceof Error ? err.message : "Error al guardar la selección de registros.");
+    } finally {
+      setSavingInclusion(false);
+    }
+  };
+
+  const handleToggleIncluded = (item: TaskPerformanceGroupDetailItem, included: boolean) => {
+    void applyInclusionOverrides([{ operation_id: item.operation_id, included }]);
+  };
+
+  const handleSetAllIncluded = (included: boolean) => {
+    const overrides = detailData
+      .filter((row) => row.incluido !== included)
+      .map((row) => ({ operation_id: row.operation_id, included }));
+    void applyInclusionOverrides(overrides);
+  };
+
+  const handleResetInclusions = async () => {
+    if (!selectedRow || savingInclusion) return;
+    const operationIds = detailData.map((row) => row.operation_id).filter(Boolean);
+    if (operationIds.length === 0) return;
+    setSavingInclusion(true);
+    setRefreshNotice("");
+    try {
+      await productivityService.clearTaskPerformanceGroupInclusion(operationIds);
+      await loadGroupData(true);
+      await loadDetail(selectedRow, true);
+    } catch (err) {
+      setRefreshNotice(err instanceof Error ? err.message : "Error al restablecer la selección de registros.");
+    } finally {
+      setSavingInclusion(false);
+    }
+  };
+
   const closeDetail = () => {
     detailRequestIdRef.current += 1;
     setSelectedRow(null);
@@ -130,6 +184,7 @@ export default function Resumen() {
     setDetailError("");
     setDetailLoading(false);
     setRefreshingDetail(false);
+    setSavingInclusion(false);
     setRefreshNotice("");
     setExternalData(null);
     setSavingExternal(false);
@@ -499,9 +554,42 @@ export default function Resumen() {
                     <div className="bg-red-50 text-red-600 p-4 rounded-xl border border-red-100 font-bold text-sm">{detailError}</div>
                   ) : (
                     <>
-                      <div className="mb-3 text-sm text-subtitle font-bold">
-                        {detailData.filter((d) => d.incluido).length} incluidas / {detailData.length} operaciones · {detailData.filter((d) => !d.incluido).length} excluidas por atipicidad
+                      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+                        <div className="text-sm text-subtitle font-bold">
+                          {detailData.filter((d) => d.incluido).length} incluidas / {detailData.length} operaciones · {detailData.filter((d) => !d.incluido).length} excluidas
+                          {savingInclusion && <span className="ml-2 text-button-primary">Guardando...</span>}
+                        </div>
+                        {isAdmin && (
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              onClick={() => handleSetAllIncluded(true)}
+                              disabled={savingInclusion || detailData.length === 0}
+                              className="px-3 py-1.5 rounded-lg border border-border-card text-xs font-bold text-title hover:bg-background-primary disabled:opacity-50"
+                            >
+                              Incluir todas
+                            </button>
+                            <button
+                              onClick={() => handleSetAllIncluded(false)}
+                              disabled={savingInclusion || detailData.length === 0}
+                              className="px-3 py-1.5 rounded-lg border border-border-card text-xs font-bold text-title hover:bg-background-primary disabled:opacity-50"
+                            >
+                              Excluir todas
+                            </button>
+                            <button
+                              onClick={handleResetInclusions}
+                              disabled={savingInclusion || detailData.length === 0}
+                              className="px-3 py-1.5 rounded-lg border border-border-card text-xs font-bold text-title hover:bg-background-primary disabled:opacity-50"
+                            >
+                              Restablecer automático
+                            </button>
+                          </div>
+                        )}
                       </div>
+                      {isAdmin && (
+                        <p className="mb-3 text-xs text-subtitle">
+                          Las marcas manuales tienen prioridad sobre el filtro automático (mediana ± 3 MAD) y se aplican al resumen, la tabla y la exportación.
+                        </p>
+                      )}
                       <div className="overflow-x-auto border border-border-card rounded-xl">
                         <table className="min-w-full border-collapse text-sm">
                           <thead className="bg-background-primary text-subtitle text-xs uppercase tracking-wider">
@@ -518,7 +606,7 @@ export default function Resumen() {
                           </thead>
                           <tbody>
                             {detailData.map((item, idx) => (
-                              <tr key={idx} className={`border-b border-border-card ${item.incluido ? "" : "bg-red-50/50 text-subtitle"}`}>
+                              <tr key={item.operation_id || idx} className={`border-b border-border-card ${item.incluido ? "" : "bg-red-50/50 text-subtitle"}`}>
                                 <td className="px-3 py-2">{item.fecha ? String(item.fecha).slice(0, 10) : ""}</td>
                                 <td className="px-3 py-2">{item.lote || ""}</td>
                                 <td className="px-3 py-2">{item.actividad || ""}</td>
@@ -526,7 +614,18 @@ export default function Resumen() {
                                 <td className="px-3 py-2 text-right">{item.duracion_min ?? ""}</td>
                                 <td className="px-3 py-2 text-right">{item.horas ?? ""}</td>
                                 <td className="px-3 py-2 text-right font-mono">{item.rendimiento != null ? Number(item.rendimiento).toFixed(4) : ""}</td>
-                                <td className="px-3 py-2 text-center font-bold">{item.incluido ? "Sí" : "No"}</td>
+                                <td className="px-3 py-2 text-center font-bold">
+                                  {isAdmin ? (
+                                    <input
+                                      type="checkbox"
+                                      checked={item.incluido}
+                                      disabled={savingInclusion}
+                                      onChange={(e) => handleToggleIncluded(item, e.target.checked)}
+                                      aria-label={`Incluir operación del ${item.fecha ? String(item.fecha).slice(0, 10) : "registro"} en el cálculo`}
+                                      className="h-4 w-4 rounded border-border-card text-button-primary focus:ring-button-primary/20 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+                                    />
+                                  ) : item.incluido ? "Sí" : "No"}
+                                </td>
                               </tr>
                             ))}
                           </tbody>
