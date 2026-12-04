@@ -160,6 +160,18 @@ export default function Resumen() {
     void applyInclusionOverrides(overrides);
   };
 
+  const includedSummary = useMemo(() => {
+    const included = detailData.filter((d) => d.incluido);
+    const sumCantidad = included.reduce((sum, row) => sum + (Number(row.cantidad) || 0), 0);
+    const sumHoras = included.reduce((sum, row) => sum + (Number(row.horas) || 0), 0);
+    return {
+      count: included.length,
+      sumCantidad,
+      sumHoras,
+      rendimiento: sumHoras > 0 ? sumCantidad / sumHoras : null,
+    };
+  }, [detailData]);
+
   const handleResetInclusions = async () => {
     if (!selectedRow || savingInclusion) return;
     const operationIds = detailData.map((row) => row.operation_id).filter(Boolean);
@@ -554,9 +566,29 @@ export default function Resumen() {
                     <div className="bg-red-50 text-red-600 p-4 rounded-xl border border-red-100 font-bold text-sm">{detailError}</div>
                   ) : (
                     <>
+                      <div className="mb-3 grid grid-cols-2 sm:grid-cols-4 gap-3">
+                        <div className="rounded-xl border border-border-card bg-background-primary px-3 py-2">
+                          <p className="text-[11px] font-bold uppercase tracking-wider text-subtitle">Rendimiento (incluidos)</p>
+                          <p className="text-lg font-black text-title">
+                            {includedSummary.rendimiento != null ? includedSummary.rendimiento.toFixed(4) : "—"}
+                          </p>
+                        </div>
+                        <div className="rounded-xl border border-border-card bg-background-primary px-3 py-2">
+                          <p className="text-[11px] font-bold uppercase tracking-wider text-subtitle">Cantidad incluida</p>
+                          <p className="text-lg font-black text-title">{includedSummary.sumCantidad.toLocaleString()}</p>
+                        </div>
+                        <div className="rounded-xl border border-border-card bg-background-primary px-3 py-2">
+                          <p className="text-[11px] font-bold uppercase tracking-wider text-subtitle">Horas incluidas</p>
+                          <p className="text-lg font-black text-title">{includedSummary.sumHoras.toFixed(2)}</p>
+                        </div>
+                        <div className="rounded-xl border border-border-card bg-background-primary px-3 py-2">
+                          <p className="text-[11px] font-bold uppercase tracking-wider text-subtitle">Registros incluidos</p>
+                          <p className="text-lg font-black text-title">{includedSummary.count} / {detailData.length}</p>
+                        </div>
+                      </div>
                       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
                         <div className="text-sm text-subtitle font-bold">
-                          {detailData.filter((d) => d.incluido).length} incluidas / {detailData.length} operaciones · {detailData.filter((d) => !d.incluido).length} excluidas
+                          {detailData.filter((d) => !d.incluido).length} excluidas
                           {savingInclusion && <span className="ml-2 text-button-primary">Guardando...</span>}
                         </div>
                         {isAdmin && (
